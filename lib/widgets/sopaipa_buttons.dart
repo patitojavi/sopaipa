@@ -249,6 +249,8 @@ class SquircleActionButton extends StatelessWidget {
 }
 
 /// Card plana de 1 sola capa: fondo #1C1F26, borde 1px #2A2F3A, radio 8px.
+/// Usa Material como superficie para que ListTile / RadioListTile / InkWell internos
+/// no disparen assertions de visibilidad en modo debug.
 class FlatCard extends StatelessWidget {
   const FlatCard({
     super.key,
@@ -261,11 +263,15 @@ class FlatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: SopaipaColors.surface,
+    return Material(
+      color: SopaipaColors.surface,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
         borderRadius: SopaipaRadii.card,
-        border: Border.all(color: SopaipaColors.border, width: 1),
+        side: BorderSide(color: SopaipaColors.border, width: 1),
       ),
       child: padding != null ? Padding(padding: padding!, child: child) : child,
     );

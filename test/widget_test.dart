@@ -4,21 +4,29 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:sopaipa/data/app_database.dart';
 import 'package:sopaipa/main.dart';
 import 'package:sopaipa/models/food_models.dart';
+import 'package:sopaipa/models/meal_plan_models.dart';
 import 'package:sopaipa/models/progress_models.dart';
 import 'package:sopaipa/models/user_profile.dart';
 import 'package:sopaipa/providers/daily_log_provider.dart';
+import 'package:sopaipa/providers/meal_plan_provider.dart';
 import 'package:sopaipa/providers/profile_provider.dart';
 import 'package:sopaipa/providers/progress_provider.dart';
 import 'package:sopaipa/repositories/food_log_repository.dart';
+import 'package:sopaipa/repositories/meal_plan_repository.dart';
 import 'package:sopaipa/repositories/profile_repository.dart';
 import 'package:sopaipa/repositories/progress_repository.dart';
+import 'package:sopaipa/screens/onboarding_screen.dart';
 import 'package:sopaipa/services/backup_maintenance_service.dart';
 import 'package:sopaipa/services/calorie_calculator.dart';
+import 'package:sopaipa/services/meal_plan_generator.dart';
 import 'package:sopaipa/services/open_food_facts_service.dart';
 import 'package:sopaipa/services/progress_calculator.dart';
+import 'package:sopaipa/theme/sopaipa_theme.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -330,18 +338,20 @@ void main() {
     late ProfileRepository profileRepo;
     late FoodLogRepository foodRepo;
     late ProgressRepository progressRepo;
+    late MealPlanRepository mealPlanRepo;
 
     setUp(() async {
       db = await databaseFactoryFfi.openDatabase(
         inMemoryDatabasePath,
         options: OpenDatabaseOptions(
-          version: 6,
+          version: AppDatabase.schemaVersion,
           onCreate: (db, _) => AppDatabase.createSchema(db),
         ),
       );
       profileRepo = ProfileRepository(databaseOverride: db);
       foodRepo = FoodLogRepository(databaseOverride: db);
       progressRepo = ProgressRepository(databaseOverride: db);
+      mealPlanRepo = MealPlanRepository(databaseOverride: db);
     });
 
     tearDown(() async {
@@ -424,12 +434,14 @@ void main() {
       final profileProvider = ProfileProvider(repository: profileRepo);
       final dailyProvider = DailyLogProvider(repository: foodRepo);
       final progressProvider = ProgressProvider(repository: progressRepo);
+      final mealPlanProvider = MealPlanProvider(repository: mealPlanRepo);
 
       await tester.runAsync(() async {
         await profileProvider.createOrUpdateProfile(
           name: 'Pato',
           sex: BiologicalSex.male,
           age: 28,
+          birthDate: DateTime(1998, 5, 14),
           weightKg: 78,
           targetWeightKg: 72,
           heightCm: 175,
@@ -442,6 +454,7 @@ void main() {
         await profileProvider.loadProfile();
         await dailyProvider.loadDay(DateTime.now());
         await progressProvider.loadProgress(profileProvider.profile!);
+        await mealPlanProvider.loadPlans(profileProvider.profile!);
       });
 
       await tester.pumpWidget(
@@ -449,6 +462,7 @@ void main() {
           profileProvider: profileProvider,
           dailyLogProvider: dailyProvider,
           progressProvider: progressProvider,
+          mealPlanProvider: mealPlanProvider,
         ),
       );
       await tester.pumpAndSettle();
@@ -456,9 +470,18 @@ void main() {
       expect(find.text('Resumen del día'), findsOneWidget);
       expect(find.text('Hidratación'), findsOneWidget);
       expect(find.text('Hoy'), findsOneWidget);
+      expect(find.text('Menú'), findsOneWidget);
       expect(find.text('Peso'), findsOneWidget);
       expect(find.text('Logros'), findsOneWidget);
-      expect(find.text('Ajustes'), findsOneWidget);
+      expect(find.text('Perfil'), findsOneWidget);
+
+      // Navegar a Perfil y verificar cumpleaños, edad y acciones
+      await tester.tap(find.text('Perfil'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pato'), findsOneWidget);
+      expect(find.text('14 de mayo de 1998'), findsOneWidget);
+      expect(find.text('Editar perfil y metas'), findsOneWidget);
+      expect(find.text('Ajustes y respaldos JSON'), findsOneWidget);
     });
 
     test('compacta comidas antiguas (>90 días) conservando resumen, XP y medallas', () async {
@@ -617,7 +640,7 @@ void main() {
         final targetDb = await databaseFactoryFfi.openDatabase(
           inMemoryDatabasePath,
           options: OpenDatabaseOptions(
-            version: 5,
+            version: AppDatabase.schemaVersion,
             onCreate: (db, _) => AppDatabase.createSchema(db),
           ),
         );
@@ -741,7 +764,7 @@ void main() {
         final targetDb = await databaseFactoryFfi.openDatabase(
           inMemoryDatabasePath,
           options: OpenDatabaseOptions(
-            version: 6,
+            version: AppDatabase.schemaVersion,
             onCreate: (db, _) => AppDatabase.createSchema(db),
           ),
         );
@@ -817,6 +840,366 @@ void main() {
         g.badges.firstWhere((b) => b.id == 'streak_7').unlocked,
         isTrue,
       );
+    });
+  });
+
+  group('Coherencia de objetivo, Cumpleaños, Menús semanales y Onboarding v7', () {
+    test('GoalPace.allowedForWeights impide opciones contradictorias', () {
+      final lose = GoalPace.allowedForWeights(currentKg: 120, targetKg: 100);
+      expect(lose, [GoalPace.gentle, GoalPace.recommended, GoalPace.intense]);
+      expect(lose.contains(GoalPace.gainGentle), isFalse);
+      expect(lose.contains(GoalPace.gainRecommended), isFalse);
+      expect(lose.contains(GoalPace.maintain), isFalse);
+      expect(
+        GoalPace.defaultForWeights(currentKg: 120, targetKg: 100),
+        GoalPace.recommended,
+      );
+
+      final gain = GoalPace.allowedForWeights(currentKg: 60, targetKg: 70);
+      expect(gain, [GoalPace.gainGentle, GoalPace.gainRecommended]);
+      expect(gain.contains(GoalPace.recommended), isFalse);
+      expect(
+        GoalPace.defaultForWeights(currentKg: 60, targetKg: 70),
+        GoalPace.gainGentle,
+      );
+
+      final maintain = GoalPace.allowedForWeights(currentKg: 75, targetKg: 75.2);
+      expect(maintain, [GoalPace.maintain]);
+      expect(
+        GoalPace.defaultForWeights(currentKg: 75, targetKg: 75.2),
+        GoalPace.maintain,
+      );
+    });
+
+    test('UserProfile calcula edad desde cumpleaños y persiste en SQLite v7 + respaldo JSON', () async {
+      final db = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: AppDatabase.schemaVersion,
+          onCreate: (db, _) => AppDatabase.createSchema(db),
+        ),
+      );
+      try {
+        final profileRepo = ProfileRepository(databaseOverride: db);
+        final mealPlanRepo = MealPlanRepository(databaseOverride: db);
+        final backup = BackupMaintenanceService(databaseOverride: db);
+        final profileProvider = ProfileProvider(repository: profileRepo);
+        final mealPlans = MealPlanProvider(repository: mealPlanRepo);
+
+        final bd = DateTime(1995, 12, 25);
+        await profileProvider.createOrUpdateProfile(
+          name: 'Ana',
+          sex: BiologicalSex.female,
+          age: 20,
+          birthDate: bd,
+          weightKg: 68,
+          targetWeightKg: 62,
+          heightCm: 165,
+          activityLevel: ActivityLevel.moderate,
+          goalPace: GoalPace.recommended,
+          proteinPct: 35,
+          carbsPct: 35,
+          fatPct: 30,
+        );
+
+        final p = profileProvider.profile!;
+        expect(p.birthDate, bd);
+        expect(p.ageAt(DateTime(2026, 12, 24)), 30);
+        expect(p.ageAt(DateTime(2026, 12, 25)), 31);
+        expect(p.isBirthdayOn(DateTime(2026, 12, 25)), isTrue);
+        expect(p.daysUntilNextBirthday(DateTime(2026, 12, 24)), 1);
+
+        await mealPlans.loadPlans(p);
+        await mealPlans.duplicateAsSavedPlan(
+          source: mealPlans.recommendedPlan!,
+          newName: 'Mi semana favorita',
+          activate: true,
+        );
+
+        final exported = await backup.exportBackupJson();
+        final decoded = jsonDecode(exported) as Map<String, dynamic>;
+        expect((decoded['tables'] as Map).containsKey('meal_plans'), isTrue);
+        expect((decoded['tables'] as Map).containsKey('meal_plan_items'), isTrue);
+
+        // Restaurar en otra DB limpia conserva birth_date y ambos menús
+        final targetDb = await databaseFactoryFfi.openDatabase(
+          inMemoryDatabasePath,
+          options: OpenDatabaseOptions(
+            version: AppDatabase.schemaVersion,
+            onCreate: (db, _) => AppDatabase.createSchema(db),
+          ),
+        );
+        try {
+          await BackupMaintenanceService(databaseOverride: targetDb)
+              .importBackupJson(exported);
+          final restoredProfile =
+              await ProfileRepository(databaseOverride: targetDb).getProfile();
+          expect(restoredProfile?.birthDate, bd);
+          final restoredPlans =
+              await MealPlanRepository(databaseOverride: targetDb).getAllPlans();
+          expect(restoredPlans.length, 2);
+          expect(
+            restoredPlans.any((pl) => pl.name == 'Mi semana favorita'),
+            isTrue,
+          );
+
+          // Compatibilidad con respaldo antiguo sin birth_date ni meal_plans
+          final legacy = {
+            'app': 'sopaipillapp',
+            'formatVersion': 1,
+            'tables': {
+              'user_profile': [
+                {
+                  'id': 'legacy-1',
+                  'name': 'Antiguo',
+                  'sex': 'male',
+                  'age': 32,
+                  'weight_kg': 80,
+                  'target_weight_kg': 75,
+                  'height_cm': 178,
+                  'activity_level': 'light',
+                  'goal_pace': 'recommended',
+                  'daily_calorie_goal': 2100,
+                  'created_at': DateTime(2025, 1, 1).toUtc().toIso8601String(),
+                  'updated_at': DateTime(2025, 1, 1).toUtc().toIso8601String(),
+                },
+              ],
+            },
+          };
+          await BackupMaintenanceService(databaseOverride: targetDb)
+              .importBackupJson(jsonEncode(legacy));
+          final legacyProfile =
+              await ProfileRepository(databaseOverride: targetDb).getProfile();
+          expect(legacyProfile?.name, 'Antiguo');
+          expect(legacyProfile?.birthDate, isNull);
+        } finally {
+          await targetDb.close();
+        }
+      } finally {
+        await db.close();
+      }
+    });
+
+    test('MealPlanGenerator genera 7 días variados cercanos a la meta', () {
+      final now = DateTime.now();
+      for (final targetKcal in [1600, 2600]) {
+        final profile = UserProfile(
+          id: 'p-$targetKcal',
+          name: 'Test',
+          sex: BiologicalSex.male,
+          age: 29,
+          weightKg: 82,
+          targetWeightKg: 76,
+          heightCm: 178,
+          activityLevel: ActivityLevel.moderate,
+          goalPace: GoalPace.recommended,
+          dailyCalorieGoal: targetKcal,
+          proteinPct: 30,
+          carbsPct: 40,
+          fatPct: 30,
+          createdAt: now,
+          updatedAt: now,
+        );
+
+        final plan = MealPlanGenerator.generateWeeklyPlan(profile: profile);
+        expect(plan.isRecommended, isTrue);
+
+        for (var day = 1; day <= 7; day++) {
+          final dayItems = plan.itemsForDay(day);
+          expect(dayItems.isNotEmpty, isTrue);
+          final kcal = plan.caloriesForDay(day);
+          expect(
+            kcal,
+            inInclusiveRange(
+              (targetKcal * 0.90).round(),
+              (targetKcal * 1.10).round(),
+            ),
+          );
+        }
+
+        // Lunes y Martes no repiten el mismo almuerzo
+        final monLunch = plan
+            .itemsForDayAndMeal(1, MealType.lunch)
+            .first
+            .name;
+        final tueLunch = plan
+            .itemsForDayAndMeal(2, MealType.lunch)
+            .first
+            .name;
+        expect(monLunch, isNot(equals(tueLunch)));
+      }
+    });
+
+    test('MealPlanProvider gestiona recomendado, copias guardadas, edición y borrado', () async {
+      final db = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: AppDatabase.schemaVersion,
+          onCreate: (db, _) => AppDatabase.createSchema(db),
+        ),
+      );
+      try {
+        final profileProvider =
+            ProfileProvider(repository: ProfileRepository(databaseOverride: db));
+        final mealPlans =
+            MealPlanProvider(repository: MealPlanRepository(databaseOverride: db));
+
+        await profileProvider.createOrUpdateProfile(
+          name: 'Pato',
+          sex: BiologicalSex.male,
+          age: 28,
+          weightKg: 85,
+          targetWeightKg: 78,
+          heightCm: 176,
+          activityLevel: ActivityLevel.light,
+          goalPace: GoalPace.recommended,
+          proteinPct: 30,
+          carbsPct: 40,
+          fatPct: 30,
+        );
+        final profile = profileProvider.profile!;
+
+        await mealPlans.loadPlans(profile);
+        expect(mealPlans.recommendedPlan, isNotNull);
+        expect(mealPlans.activePlan?.isRecommended, isTrue);
+
+        final saved = await mealPlans.duplicateAsSavedPlan(
+          source: mealPlans.recommendedPlan!,
+          newName: 'Plan liviano',
+          activate: true,
+        );
+        expect(mealPlans.activePlan?.id, saved.id);
+        expect(mealPlans.savedPlans.length, 1);
+
+        // Agregar plato personalizado al lunes desayuno del menú guardado
+        const customItem = MealPlanItem(
+          id: 'custom-item-1',
+          planId: 'placeholder',
+          dayOfWeek: 1,
+          mealType: MealType.breakfast,
+          name: 'Café con tostada integral',
+          servingLabel: '1 porción',
+          calories: 210,
+          proteinGrams: 8,
+          carbsGrams: 28,
+          fatGrams: 7,
+          sortOrder: 9,
+        );
+        await mealPlans.addOrUpdateItem(customItem.copyWith(planId: saved.id));
+        expect(
+          mealPlans.activePlan!
+              .itemsForDayAndMeal(1, MealType.breakfast)
+              .any((i) => i.name == 'Café con tostada integral'),
+          isTrue,
+        );
+
+        await mealPlans.removeItem(saved.id, 'custom-item-1');
+        expect(
+          mealPlans.activePlan!
+              .itemsForDayAndMeal(1, MealType.breakfast)
+              .any((i) => i.id == 'custom-item-1'),
+          isFalse,
+        );
+
+        // Eliminar el menú guardado vuelve a activar el recomendado
+        await mealPlans.deleteSavedPlan(saved.id);
+        expect(mealPlans.savedPlans, isEmpty);
+        expect(mealPlans.activePlan?.isRecommended, isTrue);
+      } finally {
+        await db.close();
+      }
+    });
+
+    testWidgets('Onboarding wizard filtra objetivos incoherentes, oculta factores y explica macros', (tester) async {
+      final db = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: AppDatabase.schemaVersion,
+          onCreate: (db, _) => AppDatabase.createSchema(db),
+        ),
+      );
+      addTearDown(db.close);
+
+      final profileProvider =
+          ProfileProvider(repository: ProfileRepository(databaseOverride: db));
+      final mealPlanProvider =
+          MealPlanProvider(repository: MealPlanRepository(databaseOverride: db));
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<ProfileProvider>.value(value: profileProvider),
+            ChangeNotifierProvider<MealPlanProvider>.value(value: mealPlanProvider),
+          ],
+          child: MaterialApp(
+            theme: SopaipaTheme.buildDarkTheme(),
+            home: const OnboardingScreen(skipGenerationDelay: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Paso 1 -> Paso 2
+      expect(find.text('Paso 1 de 5'), findsOneWidget);
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+
+      // Paso 2: Peso actual 120, peso meta 100 -> debe detectar bajar 20 kg
+      expect(find.text('Paso 2 de 5'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Peso actual'),
+        '120',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Peso meta'),
+        '100',
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Bajar 20.0 kg'), findsOneWidget);
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+
+      // Paso 3: Solo opciones de bajar (sin subir ni mantener)
+      expect(find.text('Paso 3 de 5'), findsOneWidget);
+      expect(find.text('Bajar suave'), findsOneWidget);
+      expect(find.text('Bajar recomendado'), findsOneWidget);
+      expect(find.text('Bajar intenso'), findsOneWidget);
+      expect(find.text('Subir suave'), findsNothing);
+      expect(find.text('Subir moderado'), findsNothing);
+      expect(find.text('Mantener peso'), findsNothing);
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+
+      // Paso 4: Actividad SIN factores numéricos y con botón de explicación
+      expect(find.text('Paso 4 de 5'), findsOneWidget);
+      expect(find.textContaining('1.2'), findsNothing);
+      expect(find.textContaining('1.375'), findsNothing);
+      expect(find.textContaining('1.55'), findsNothing);
+      await tester.tap(find.text('¿Qué significa?'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Qué significa cada nivel de actividad?'), findsOneWidget);
+      await tester.tap(find.text('Entendido'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+
+      // Paso 5: Macros con explicación de por qué priorizar proteína
+      expect(find.text('Paso 5 de 5'), findsOneWidget);
+      await tester.tap(find.text('¿Por qué priorizar proteína?'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('¿Por qué suele convenir consumir más proteína?'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Mayor saciedad'), findsOneWidget);
+      await tester.tap(find.text('Listo, entendido'));
+      await tester.pumpAndSettle();
+
+      // Generar plan -> resumen listo
+      await tester.tap(find.text('Generar mi plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tu plan está listo'), findsOneWidget);
+      expect(find.text('Comenzar'), findsOneWidget);
     });
   });
 }

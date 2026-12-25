@@ -56,6 +56,8 @@ class ProfileProvider extends ChangeNotifier {
     required String name,
     required BiologicalSex sex,
     required int age,
+    DateTime? birthDate,
+    bool clearBirthDate = false,
     required double weightKg,
     required double targetWeightKg,
     required double heightCm,
@@ -66,11 +68,34 @@ class ProfileProvider extends ChangeNotifier {
     required int fatPct,
     int? customCalorieGoal,
   }) async {
+    final now = DateTime.now();
+    final effectiveBirthDate =
+        clearBirthDate ? null : (birthDate ?? _profile?.birthDate);
+    final normalizedBirthDate = effectiveBirthDate == null
+        ? null
+        : DateTime(
+            effectiveBirthDate.year,
+            effectiveBirthDate.month,
+            effectiveBirthDate.day,
+          );
+
+    var effectiveAge = age;
+    if (normalizedBirthDate != null) {
+      effectiveAge = now.year - normalizedBirthDate.year;
+      final hasHadBirthday = now.month > normalizedBirthDate.month ||
+          (now.month == normalizedBirthDate.month &&
+              now.day >= normalizedBirthDate.day);
+      if (!hasHadBirthday) {
+        effectiveAge -= 1;
+      }
+      if (effectiveAge < 0) effectiveAge = 0;
+    }
+
     final calc = CalorieCalculator.calculate(
       sex: sex,
       weightKg: weightKg,
       heightCm: heightCm,
-      age: age,
+      age: effectiveAge,
       activityLevel: activityLevel,
       goalPace: goalPace,
       proteinPct: proteinPct,
@@ -78,14 +103,14 @@ class ProfileProvider extends ChangeNotifier {
       fatPct: fatPct,
     );
 
-    final now = DateTime.now();
     final isNew = _profile == null;
 
     final nextProfile = UserProfile(
       id: _profile?.id ?? _uuid.v4(),
       name: name.trim(),
       sex: sex,
-      age: age,
+      age: effectiveAge,
+      birthDate: normalizedBirthDate,
       weightKg: weightKg,
       targetWeightKg: targetWeightKg,
       heightCm: heightCm,

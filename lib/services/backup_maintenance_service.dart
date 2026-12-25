@@ -221,6 +221,8 @@ class BackupMaintenanceService {
         'flex_days': await db.query('flex_days'),
         'recent_off_products': await db.query('recent_off_products'),
         'lifetime_counters': await db.query('lifetime_counters'),
+        'meal_plans': await db.query('meal_plans'),
+        'meal_plan_items': await db.query('meal_plan_items'),
       },
     };
 
@@ -424,10 +426,27 @@ class BackupMaintenanceService {
       'int_value',
       'updated_at',
     ]);
+    final mealPlans = parseRows('meal_plans', [
+      'id',
+      'name',
+      'target_calories_snapshot',
+      'created_at',
+      'updated_at',
+    ]);
+    final mealPlanItems = parseRows('meal_plan_items', [
+      'id',
+      'plan_id',
+      'day_of_week',
+      'meal_type',
+      'name',
+      'calories',
+    ]);
 
     final db = await _db;
     await db.transaction((txn) async {
       for (final table in const [
+        'meal_plan_items',
+        'meal_plans',
         'food_logs',
         'daily_summaries',
         'water_logs',
@@ -463,6 +482,8 @@ class BackupMaintenanceService {
       await insertAll('flex_days', flexDays);
       await insertAll('recent_off_products', recentOff);
       await insertAll('lifetime_counters', lifetimeCounters);
+      await insertAll('meal_plans', mealPlans);
+      await insertAll('meal_plan_items', mealPlanItems);
     });
 
     return BackupImportResult(

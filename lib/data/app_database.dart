@@ -12,7 +12,8 @@ class AppDatabase {
 
   static final AppDatabase instance = AppDatabase._();
   static const String _dbName = 'sopaipa_calories.db';
-  static const int _dbVersion = 6;
+  static const int schemaVersion = 7;
+  static const int _dbVersion = schemaVersion;
 
   Database? _database;
 
@@ -55,6 +56,7 @@ class AppDatabase {
     await _createV4Tables(db);
     await _createV5Tables(db);
     await _createV6Tables(db);
+    await _createV7Tables(db);
   }
 
   static Future<void> _onUpgrade(
@@ -78,6 +80,10 @@ class AppDatabase {
       await _createV6Tables(db);
       await _seedLifetimeSopaipillasFromExistingLogs(db);
     }
+    if (oldVersion < 7) {
+      await _ensureBirthDateColumn(db);
+      await _createV7Tables(db);
+    }
   }
 
   static Future<void> _createV1Tables(Database db) async {
@@ -87,6 +93,7 @@ class AppDatabase {
         name TEXT NOT NULL,
         sex TEXT NOT NULL,
         age INTEGER NOT NULL,
+        birth_date TEXT,
         weight_kg REAL NOT NULL,
         target_weight_kg REAL NOT NULL,
         height_cm REAL NOT NULL,
@@ -226,6 +233,53 @@ class AppDatabase {
         updated_at TEXT NOT NULL,
         sync_pending INTEGER NOT NULL DEFAULT 1
       )
+    ''');
+  }
+
+  static Future<void> _ensureBirthDateColumn(Database db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(user_profile)');
+    final hasBirthDate = cols.any((c) => c['name'] == 'birth_date');
+    if (!hasBirthDate) {
+      await db.execute('ALTER TABLE user_profile ADD COLUMN birth_date TEXT');
+    }
+  }
+
+  static Future<void> _createV7Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS meal_plans (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_recommended INTEGER NOT NULL DEFAULT 0,
+        is_active INTEGER NOT NULL DEFAULT 0,
+        target_calories_snapshot INTEGER NOT NULL,
+        protein_goal_snapshot INTEGER NOT NULL DEFAULT 0,
+        carbs_goal_snapshot INTEGER NOT NULL DEFAULT 0,
+        fat_goal_snapshot INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_pending INTEGER NOT NULL DEFAULT 1
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS meal_plan_items (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL,
+        day_of_week INTEGER NOT NULL,
+        meal_type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        serving_label TEXT NOT NULL DEFAULT '1 porción',
+        calories INTEGER NOT NULL,
+        protein_grams REAL NOT NULL DEFAULT 0,
+        carbs_grams REAL NOT NULL DEFAULT 0,
+        fat_grams REAL NOT NULL DEFAULT 0,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_meal_plan_items_plan_day
+      ON meal_plan_items (plan_id, day_of_week)
     ''');
   }
 

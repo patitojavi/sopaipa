@@ -270,18 +270,13 @@ class _SettingsBackupScreenState extends State<SettingsBackupScreen> {
 
     final selectedRetention = RetentionOption.fromDays(profile.retentionDays);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-      children: [
-        const Text(
-          'Ajustes',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: SopaipaColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 12),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Ajustes y respaldos'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        children: [
 
         // Bloque 1: Perfil, agua y alimentos (1 sola capa de card con divisores 1px)
         FlatCard(
@@ -610,6 +605,7 @@ class _SettingsBackupScreenState extends State<SettingsBackupScreen> {
           ),
         ),
       ],
+      ),
     );
   }
 }

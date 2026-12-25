@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/sopaipa_theme.dart';
+import 'nutrition_info_sheets.dart';
 import 'sopaipa_buttons.dart';
 
 class CalorieRingCard extends StatelessWidget {
@@ -102,13 +103,33 @@ class CalorieRingCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Resumen del día',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: SopaipaColors.textSecondary,
-                        ),
+                      Row(
+                        children: [
+                          const Text(
+                            'Resumen del día',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: SopaipaColors.textSecondary,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: 'Entender macronutrientes',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 28,
+                              minHeight: 28,
+                            ),
+                            icon: const Icon(
+                              Icons.help_outline,
+                              size: 16,
+                              color: SopaipaColors.textSecondary,
+                            ),
+                            onPressed: () => showMacrosInfoSheet(context),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 4),
                       RichText(

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/daily_log_provider.dart';
+import 'providers/meal_plan_provider.dart';
 import 'providers/profile_provider.dart';
 import 'providers/progress_provider.dart';
 import 'screens/home_shell_screen.dart';
@@ -19,11 +20,13 @@ class SopaipaApp extends StatelessWidget {
     this.profileProvider,
     this.dailyLogProvider,
     this.progressProvider,
+    this.mealPlanProvider,
   });
 
   final ProfileProvider? profileProvider;
   final DailyLogProvider? dailyLogProvider;
   final ProgressProvider? progressProvider;
+  final MealPlanProvider? mealPlanProvider;
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +64,14 @@ class SopaipaApp extends StatelessWidget {
         else
           ChangeNotifierProvider<ProgressProvider>(
             create: (_) => ProgressProvider(),
+          ),
+        if (mealPlanProvider != null)
+          ChangeNotifierProvider<MealPlanProvider>.value(
+            value: mealPlanProvider!,
+          )
+        else
+          ChangeNotifierProvider<MealPlanProvider>(
+            create: (_) => MealPlanProvider(),
           ),
       ],
       child: app,

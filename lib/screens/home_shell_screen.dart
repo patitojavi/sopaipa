@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/food_models.dart';
 import '../models/progress_models.dart';
 import '../providers/daily_log_provider.dart';
+import '../providers/meal_plan_provider.dart';
 import '../providers/profile_provider.dart';
 import '../providers/progress_provider.dart';
 import '../theme/sopaipa_theme.dart';
@@ -13,7 +14,9 @@ import '../widgets/sopaipa_buttons.dart';
 import '../widgets/water_tracker_card.dart';
 import 'achievements_screen.dart';
 import 'custom_foods_screen.dart';
+import 'meal_plans_screen.dart';
 import 'onboarding_screen.dart';
+import 'profile_screen.dart';
 import 'settings_backup_screen.dart';
 import 'weight_progress_screen.dart';
 
@@ -65,6 +68,10 @@ class _HomeShellScreenState extends State<HomeShellScreen> {
       final progress = context.read<ProgressProvider>();
       if (profile != null && progress.gamification == null) {
         progress.loadProgress(profile);
+      }
+      final mealPlans = context.read<MealPlanProvider>();
+      if (profile != null && !mealPlans.hasLoaded) {
+        mealPlans.loadPlans(profile);
       }
     });
   }
@@ -183,11 +190,12 @@ class _HomeShellScreenState extends State<HomeShellScreen> {
 
   void _onTabSelected(int index) {
     setState(() => _selectedTabIndex = index);
-    if (index == 1 || index == 2) {
-      final profile = context.read<ProfileProvider>().profile;
-      if (profile != null) {
-        context.read<ProgressProvider>().loadProgress(profile);
-      }
+    final profile = context.read<ProfileProvider>().profile;
+    if (profile == null) return;
+    if (index == 1) {
+      context.read<MealPlanProvider>().loadPlans(profile);
+    } else if (index == 2 || index == 3) {
+      context.read<ProgressProvider>().loadProgress(profile);
     }
   }
 
@@ -201,9 +209,10 @@ class _HomeShellScreenState extends State<HomeShellScreen> {
     final daily = context.watch<DailyLogProvider>();
 
     final body = switch (_selectedTabIndex) {
-      1 => const WeightProgressScreen(),
-      2 => const AchievementsScreen(),
-      3 => const SettingsBackupScreen(),
+      1 => const MealPlansScreen(),
+      2 => const WeightProgressScreen(),
+      3 => const AchievementsScreen(),
+      4 => const ProfileScreen(),
       _ => RefreshIndicator(
           color: SopaipaColors.amber,
           backgroundColor: SopaipaColors.surface,
@@ -313,12 +322,15 @@ class _HomeShellScreenState extends State<HomeShellScreen> {
             ),
             if (profile.name.isNotEmpty) ...[
               const SizedBox(width: 8),
-              Text(
-                '/ ${profile.name}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
-                  color: SopaipaColors.textSecondary,
+              TactilePress(
+                onTap: () => _onTabSelected(4),
+                child: Text(
+                  '/ ${profile.name}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                    color: SopaipaColors.textSecondary,
+                  ),
                 ),
               ),
             ],
@@ -340,14 +352,14 @@ class _HomeShellScreenState extends State<HomeShellScreen> {
           ),
           const SizedBox(width: 8),
           SquircleActionButton(
-            tooltip: 'Editar perfil y meta',
-            icon: Icons.tune,
+            tooltip: 'Ajustes y respaldos',
+            icon: Icons.settings_outlined,
             size: 40,
             iconSize: 18,
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => OnboardingScreen(initialProfile: profile),
+                  builder: (_) => const SettingsBackupScreen(),
                 ),
               );
             },
@@ -375,9 +387,10 @@ class _TechnicalTabBar extends StatelessWidget {
 
   static const _items = [
     (icon: Icons.today_outlined, label: 'Hoy'),
+    (icon: Icons.restaurant_menu_outlined, label: 'Menú'),
     (icon: Icons.monitor_weight_outlined, label: 'Peso'),
     (icon: Icons.emoji_events_outlined, label: 'Logros'),
-    (icon: Icons.settings_outlined, label: 'Ajustes'),
+    (icon: Icons.person_outline, label: 'Perfil'),
   ];
 
   @override
